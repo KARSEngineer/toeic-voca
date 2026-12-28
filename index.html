@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>TOEIC 30일 단어장</title>
-<meta name="claude:search" content="토익 영어 단어 3,155개를 30일로 나눈 단어장. 카드를 뒤집어 뜻을 확인하고, 목록에서 뜻을 가리고, 4지선다 시험을 보며 외웠음이나 다시 보기로 표시한다. 남색 머리글의 모바일용 플래시카드 앱. TOEIC vocabulary flashcards and quiz.">
 <meta name="description" content="Day별 토익 단어를 카드, 목록, 시험으로 외우는 단어장">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#17243a">
@@ -107,20 +106,28 @@
       <select id="frontSide"><option value="en">영어</option><option value="ko">뜻</option></select></label>
     <label class="field"><span>카드를 넘길 때 자동 발음</span><input type="checkbox" id="auto"></label>
     <hr>
+    <h3>PC·휴대폰 연동</h3>
+    <p class="hint" id="syncText" role="status"></p>
+    <form class="sync-form" id="syncForm">
+      <input id="syncInput" placeholder="연동 링크 붙여넣기" aria-label="연동 링크" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="secondary">연결</button>
+    </form>
+    <button class="menu-item" id="syncCopy" hidden>연동 링크 복사</button>
+    <button class="menu-item" id="syncStop" hidden>이 기기의 연동 끊기</button>
+    <hr>
     <button class="menu-item" id="install" hidden>앱으로 설치</button>
     <a class="menu-item" id="pdf" target="_blank" rel="noopener">이 Day의 원본 PDF 열기</a>
     <button class="menu-item" id="exportBtn">학습 기록 백업 파일 저장</button>
     <button class="menu-item" id="importBtn">백업 파일 불러오기</button>
     <input type="file" id="importFile" accept=".json,application/json" hidden>
     <button class="menu-item danger" id="reset">이 Day의 학습 기록 지우기</button>
-    <p class="hint" id="hint">학습 기록은 이 기기의 브라우저에만 저장됩니다. 다른 기기로 옮기려면 백업 파일을 저장해서 불러오세요.</p>
   </div>
 </dialog>
 
 <dialog id="askDialog" aria-labelledby="askText">
   <div class="ask">
     <p id="askText"></p>
-    <div class="msg-actions"><button class="secondary" data-close>취소</button><button class="primary danger-fill" id="askOk">지우기</button></div>
+    <div class="msg-actions"><button class="secondary" data-close>취소</button><button class="primary" id="askOk"></button></div>
   </div>
 </dialog>
 

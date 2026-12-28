@@ -1,6 +1,6 @@
 // 앱 파일을 기기에 저장해 두고 오프라인에서도 연다.
 // 저장된 파일로 바로 열고, 뒤에서 새 파일을 받아 다음에 열 때 반영한다.
-const CACHE = "voca-v1";
+const CACHE = "voca-v2";
 const SHELL = [
   "index.html", "style.css", "words.js", "core.js", "app.js", "sync.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png",

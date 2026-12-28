@@ -5,7 +5,6 @@
   const PDF_FILE = "toeic_30day.pdf";
   const PDF_PAGE = (day) => (day <= 28 ? (day - 1) * 3 + 1 : 82 + (day - 28) * 2);
 
-  const HOSTED = Boolean(window.claude && window.claude.use); // claude.ai 링크. 기록 저장은 sync.js가 맡는다.
   const HAS_PDF = ["", "localhost", "127.0.0.1"].includes(location.hostname);
 
   const C = window.Core;
@@ -26,7 +25,7 @@
     try {
       localStorage.setItem(key, JSON.stringify(value));
     } catch {
-      if (!saveFailed && !HOSTED) toast("이 브라우저에서는 학습 기록을 저장할 수 없습니다.");
+      if (!saveFailed) toast("이 브라우저에서는 학습 기록을 저장할 수 없습니다.");
       saveFailed = true;
     }
   }
@@ -87,6 +86,13 @@
   }
   function senseNodes(meaning) {
     return C.senses(meaning).map((s) => el("span", {}, ...(s.pos ? [el("span", { className: "pos", textContent: s.pos })] : []), s.text));
+  }
+  function ask(text, okLabel, act, danger) {
+    $("askText").textContent = text;
+    $("askOk").textContent = okLabel;
+    $("askOk").classList.toggle("danger-fill", Boolean(danger));
+    $("askOk").onclick = () => { $("askDialog").close(); act(); };
+    $("askDialog").showModal();
   }
   const plainMeaning = (m) => C.senses(m).map((s) => s.text).join(" / ");
 
@@ -448,11 +454,11 @@
   }
 
   /* ---------- 백업 ---------- */
-  let saveFile = (filename, text) => {
+  function saveFile(filename, text) {
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
     el("a", { href: url, download: filename }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-  };
+  }
   function exportBackup() {
     const d = new Date();
     const stamp = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
@@ -504,15 +510,12 @@
   $("importFile").onchange = (e) => { if (e.target.files[0]) importBackup(e.target.files[0]); e.target.value = ""; };
   $("reset").onclick = () => {
     $("menuDialog").close();
-    $("askText").textContent = `Day ${ui.day}의 외웠음·다시 보기 표시를 모두 지울까요? 되돌릴 수 없습니다.`;
-    $("askDialog").showModal();
-  };
-  $("askOk").onclick = () => {
-    $("askDialog").close();
-    const t = Date.now();
-    for (const x of today().items) if (status(x.id)) progress[x.id] = { s: "", t };
-    commit();
-    render();
+    ask(`Day ${ui.day}의 외웠음·다시 보기 표시를 모두 지울까요? 연동된 기기에서도 지워지고, 되돌릴 수 없습니다.`, "지우기", () => {
+      const t = Date.now();
+      for (const x of today().items) if (status(x.id)) progress[x.id] = { s: "", t };
+      commit();
+      render();
+    }, true);
   };
 
   document.addEventListener("keydown", (e) => {
@@ -544,7 +547,7 @@
   window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; $("install").hidden = false; });
   window.addEventListener("appinstalled", () => { $("install").hidden = true; });
   $("install").onclick = () => { $("menuDialog").close(); installEvent.prompt(); $("install").hidden = true; };
-  if (!HOSTED && /^https?:$/.test(location.protocol) && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (/^https?:$/.test(location.protocol) && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
   renderDays();
   render();
@@ -553,9 +556,7 @@
     progress: () => progress,
     absorb,
     toast,
+    ask,
     onCommit: (fn) => { onCommit = fn; },
-    onSaveFile: (fn) => { saveFile = fn; },
-    hideExport: () => { $("exportBtn").hidden = true; },
-    hint: (text) => { $("hint").textContent = text; },
   };
 })();
