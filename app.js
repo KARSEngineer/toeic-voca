@@ -8,7 +8,7 @@
   const HAS_PDF = ["", "localhost", "127.0.0.1"].includes(location.hostname);
 
   const C = window.Core;
-  const DAYS = C.flatten(window.VOCA);
+  const DAYS = C.flatten(window.VOCA, window.VOCA_EX);
   const ALL = DAYS.flatMap((d) => d.items);
   const BY_ID = new Map(ALL.map((x) => [x.id, x]));
   const $ = (id) => document.getElementById(id);
@@ -32,7 +32,7 @@
 
   let progress = C.cleanProgress(load(KEY_PROGRESS), BY_ID);
   const ui = Object.assign(
-    { day: 1, view: "card", filter: "all", shuffle: false, hide: false, front: "en", accent: "en-US", auto: false, quizDir: "en", quizCount: "20", at: {} },
+    { day: 1, view: "card", filter: "all", shuffle: false, hide: false, front: "en", accent: "en-US", examples: true, auto: false, quizDir: "en", quizCount: "20", at: {} },
     load(KEY_UI)
   );
   if (!DAYS.some((d) => d.day === ui.day)) ui.day = 1;
@@ -101,28 +101,73 @@
     $("toast").textContent = text;
     $("toast").classList.add("on");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $("toast").classList.remove("on"), 2600);
+    toastTimer = setTimeout(() => $("toast").classList.remove("on"), Math.max(2600, text.length * 70)); // 긴 글은 읽을 시간을 더 준다
   }
 
-  /* ---------- 발음 ---------- */
+  /* ---------- 발음, 예문 ---------- */
+  const ACCENTS = [["en-US", "미국", "S"], ["en-GB", "영국", "D"], ["en-AU", "호주", "F"]];
+  if (!ACCENTS.some(([id]) => id === ui.accent)) ui.accent = "en-US";
   const synth = window.speechSynthesis;
   if (synth) synth.getVoices(); // 일부 브라우저는 첫 호출 뒤에야 목록을 채운다
-  let voiceHint = false;
-  function say(word) {
+
+  // 같은 나라 음성이 여럿이면 자연스러운 것을 고르고, 애플 기기의 장난용 음성은 피한다.
+  const GOOD_VOICE = /natural|google|premium|enhanced|samantha|daniel|karen/i;
+  const ODD_VOICE = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/i;
+  function pickVoice(voices, accent) {
+    const usable = voices.filter((v) => navigator.onLine || v.localService);
+    const same = usable.filter((v) => v.lang.replace("_", "-") === accent);
+    const plain = same.filter((v) => !ODD_VOICE.test(v.name));
+    return plain.find((v) => GOOD_VOICE.test(v.name)) || plain[0] || same[0] || null;
+  }
+  const missing = new Set();
+  function speak(text, accent = ui.accent) {
     if (!synth) return toast("이 브라우저는 음성 재생을 지원하지 않습니다.");
+    if (accent !== ui.accent) { ui.accent = accent; saveUi(); } // 자동 발음과 예문은 마지막에 고른 발음을 따른다
     const voices = synth.getVoices();
-    const lang = (v) => v.lang.replace("_", "-");
-    const voice = voices.find((v) => lang(v) === ui.accent) || voices.find((v) => lang(v).startsWith("en"));
-    if (voices.length && !voice && !voiceHint) {
-      voiceHint = true;
-      toast("이 브라우저에 영어 음성이 없어 발음이 어색할 수 있습니다.");
+    const voice = pickVoice(voices, accent);
+    if (voices.length && !voice && !missing.has(accent)) {
+      missing.add(accent);
+      toast(`이 브라우저에 ${ACCENTS.find(([id]) => id === accent)[1]} 음성이 없어 다르게 들릴 수 있습니다. PC에서는 Edge로 열면 세 가지가 모두 나옵니다.`);
     }
     synth.cancel();
-    const u = new SpeechSynthesisUtterance(C.speakable(word));
-    u.lang = voice ? lang(voice) : ui.accent;
-    if (voice) u.voice = voice;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = accent;
+    const other = voice || voices.find((v) => v.lang.startsWith("en"));
+    if (other) u.voice = other;
     u.rate = 0.88;
     synth.speak(u);
+  }
+  const say = (word, accent) => speak(C.speakable(word), accent);
+  // 예문이 여러 개면 누를 때마다 다음 것을 읽고, 읽는 예문을 화면에 표시한다.
+  let lastEx = { x: null, i: -1 };
+  function sayExample(x, i) {
+    if (!x.ex) return;
+    if (i === undefined) i = lastEx.x === x ? (lastEx.i + 1) % x.ex.length : 0;
+    lastEx = { x, i };
+    speak(x.ex[i][0].replace(/\*/g, ""));
+    for (const n of document.querySelectorAll(".ex")) n.classList.toggle("on", n.dataset.id === x.id && Number(n.dataset.i) === i);
+  }
+
+  function soundButtons(x, withExample = true) {
+    const make = (label, key, title, act) => {
+      const b = el("button", { type: "button", className: "sound", title, onclick: act }, icon("sound"), label, el("kbd", { textContent: key }));
+      b.setAttribute("aria-label", `${x.word} ${title}`);
+      return b;
+    };
+    return el("div", { className: "sounds" },
+      ...ACCENTS.map(([id, label, key]) => make(label, key, `${label} 발음`, () => say(x.word, id))),
+      ...(withExample && x.ex ? [make("예문", "G", "예문 듣기", () => { openCard(); sayExample(x); })] : []));
+  }
+  function exampleNodes(x) {
+    if (!x.ex) return [];
+    return x.ex.map(([en, ko], i) => {
+      const node = el("span", { className: "ex" },
+        el("span", { className: "ex-en", lang: "en" }, ...en.split("*").map((part, k) => (k % 2 ? el("b", { textContent: part }) : part))),
+        el("span", { className: "ex-ko", textContent: ko }));
+      node.dataset.id = x.id;
+      node.dataset.i = i;
+      return node;
+    });
   }
 
   /* ---------- 상단 진행률 ---------- */
@@ -171,7 +216,8 @@
     $("shuffle").setAttribute("aria-pressed", ui.shuffle);
     $("shuffle").hidden = ui.view !== "card";
     $("hide").setAttribute("aria-pressed", ui.hide);
-    $("hide").hidden = ui.view !== "list";
+    $("examples").setAttribute("aria-pressed", ui.examples);
+    $("listTools").hidden = ui.view !== "list";
     $("filters").hidden = false;
     renderStats();
     if (!scope().length) return showEmpty();
@@ -231,6 +277,7 @@
     renderBadge();
     $("front").replaceChildren(face(x, ui.front));
     renderClosed();
+    $("cardSound").replaceChildren(soundButtons(x));
     $("counter").textContent = `${at + 1} / ${deck.length}`;
     $("prev").disabled = at === 0;
     if (ui.auto && ui.front === "en") say(x.word);
@@ -249,9 +296,10 @@
     const x = deck[at];
     if (open) return renderClosed();
     open = true;
-    $("back").replaceChildren(face(x, ui.front === "en" ? "ko" : "en"));
+    $("back").replaceChildren(face(x, ui.front === "en" ? "ko" : "en"), ...exampleNodes(x));
     if (ui.auto && ui.front === "ko") say(x.word);
   }
+  const openCard = () => { if (!$("cardView").hidden && !open) flip(); };
   function renderClosed() {
     open = false;
     $("back").replaceChildren(el("span", { className: "tip", textContent: ui.front === "en" ? "눌러서 뜻 보기" : "눌러서 영어 보기" }));
@@ -279,15 +327,17 @@
       if (!items.length) continue;
       nodes.push(el("h2", { className: "sec", textContent: section }), el("ul", { className: "rows" }, ...items.map(row)));
     }
+    setRow(null);
     $("listView").classList.toggle("hide-ko", ui.hide);
+    $("listView").classList.toggle("no-ex", !ui.examples);
     $("listView").replaceChildren(...nodes);
     show("listView");
   }
   function row(x) {
     const li = el("li", { className: "row" },
       el("span", { className: "no", textContent: x.no }),
-      el("div", {}, el("div", { className: "w", lang: "en", textContent: x.word }), el("div", { className: "m" }, ...senseNodes(x.meaning))),
-      el("div", { className: "acts" }, iconButton("sound", `${x.word} 발음 듣기`, "say"), iconButton("again", `${x.word} 다시 보기`, "a"), iconButton("check", `${x.word} 외웠음`, "k"))
+      el("div", {}, el("div", { className: "w", lang: "en", textContent: x.word }), el("div", { className: "m" }, ...senseNodes(x.meaning)), ...exampleNodes(x), soundButtons(x)),
+      el("div", { className: "acts" }, iconButton("again", `${x.word} 다시 보기`, "a"), iconButton("check", `${x.word} 외웠음`, "k"))
     );
     li.dataset.id = x.id;
     syncRow(li);
@@ -301,15 +351,32 @@
   $("listView").onclick = (e) => {
     const li = e.target.closest(".row");
     if (!li) return;
-    const m = e.target.closest(".m");
-    if (m && ui.hide) return m.classList.toggle("show");
+    setRow(li);
+    if (ui.hide && e.target.closest(".m, .ex-ko")) return li.classList.toggle("show");
+    const ex = e.target.closest(".ex");
+    if (ex) return sayExample(BY_ID.get(li.dataset.id), Number(ex.dataset.i));
     const b = e.target.closest("[data-act]");
-    if (!b) return;
-    const id = li.dataset.id;
-    if (b.dataset.act === "say") return say(BY_ID.get(id).word);
-    mark(id, status(id) === b.dataset.act ? "" : b.dataset.act); // 한 번 더 누르면 표시를 지운다
-    syncRow(li);
+    if (b) markRow(li, b.dataset.act);
   };
+  function markRow(li, act) {
+    const id = li.dataset.id;
+    mark(id, status(id) === act ? "" : act); // 한 번 더 누르면 표시를 지운다
+    syncRow(li);
+  }
+  // 키보드로 다루는 줄. 마우스로 누른 줄에서 이어진다.
+  let current = null;
+  function setRow(li) {
+    if (current) current.removeAttribute("aria-current");
+    current = li;
+    if (li) li.setAttribute("aria-current", "true");
+  }
+  function moveRow(step) {
+    const rows = [...$("listView").querySelectorAll(".row")];
+    const next = rows[rows.indexOf(current) + step] || (current && current.isConnected ? null : rows[0]);
+    if (!next) return;
+    setRow(next);
+    next.scrollIntoView({ block: "nearest" });
+  }
 
   /* ---------- 시험 ---------- */
   let quiz = null;
@@ -349,11 +416,7 @@
     q.answered = false;
     q.options = C.choices(x, today().items);
     const prompt = el("div", { className: "q-body" }, face(x, q.dir));
-    if (en) {
-      const b = iconButton("sound", "발음 듣기", "say");
-      b.onclick = () => say(x.word);
-      prompt.append(b);
-    }
+    if (en) prompt.append(soundButtons(x, false));
     q.buttons = q.options.map((o, i) => {
       const b = el("button", { className: "opt", textContent: `${i + 1}. ${en ? plainMeaning(o.meaning) : o.word}`, onclick: () => answer(i) });
       if (!en) b.lang = "en";
@@ -391,6 +454,7 @@
     } else {
       q.wrong.push(x);
       mark(x.id, "a");
+      q.nextButton.before(...exampleNodes(x));
       q.nextButton.focus();
     }
   }
@@ -429,6 +493,11 @@
     $("quizView").replaceChildren(...nodes);
     show("quizView");
   }
+
+  $("quizView").onclick = (e) => { // 틀린 뒤에 나오는 예문
+    const ex = e.target.closest(".ex");
+    if (ex) sayExample(BY_ID.get(ex.dataset.id), Number(ex.dataset.i));
+  };
 
   /* ---------- 검색 ---------- */
   function renderSearch() {
@@ -482,8 +551,8 @@
   for (const b of document.querySelectorAll("[data-filter]")) b.onclick = () => setFilter(b.dataset.filter);
   $("shuffle").onclick = () => { ui.shuffle = !ui.shuffle; saveUi(); render(); };
   $("hide").onclick = () => { ui.hide = !ui.hide; saveUi(); render(); };
+  $("examples").onclick = () => { ui.examples = !ui.examples; saveUi(); render(); };
   $("card").onclick = flip;
-  $("speak").onclick = () => say(deck[at].word);
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
   $("markKnown").onclick = () => markCard("k");
@@ -491,8 +560,15 @@
 
   $("openSearch").onclick = () => { $("searchInput").value = ""; renderSearch(); $("searchDialog").showModal(); $("searchInput").focus(); };
   $("searchInput").oninput = renderSearch;
+  $("searchInput").onkeydown = (e) => { // 검색 칸은 첫 Esc에 글자만 지우므로 바로 닫는다
+    if (e.key !== "Escape" || e.isComposing) return;
+    e.preventDefault();
+    $("searchDialog").close();
+  };
+  const showKeys = () => $("keysDialog").showModal();
+  $("openKeys").onclick = showKeys;
+  $("menuKeys").onclick = () => { $("menuDialog").close(); showKeys(); };
   $("openMenu").onclick = () => {
-    $("accent").value = ui.accent;
     $("frontSide").value = ui.front;
     $("auto").checked = ui.auto;
     $("pdf").hidden = !HAS_PDF;
@@ -502,7 +578,6 @@
   for (const d of document.querySelectorAll("dialog")) {
     d.onclick = (e) => { if (e.target === d || e.target.closest("[data-close]")) d.close(); };
   }
-  $("accent").onchange = (e) => { ui.accent = e.target.value; saveUi(); };
   $("frontSide").onchange = (e) => { ui.front = e.target.value; saveUi(); if (!$("cardView").hidden) renderCard(); };
   $("auto").onchange = (e) => { ui.auto = e.target.checked; saveUi(); };
   $("exportBtn").onclick = exportBackup;
@@ -518,25 +593,81 @@
     }, true);
   };
 
+  // 글자 키는 e.code로 본다. 한글 입력 상태에서도 같은 자리의 키가 그대로 동작한다.
+  const SOUND_KEYS = { KeyS: "en-US", KeyD: "en-GB", KeyF: "en-AU" };
+  const press = (id) => { if ($(id).offsetParent) $(id).click(); };
+  function keyWord() {
+    if (!$("cardView").hidden) return deck[at];
+    if (!$("listView").hidden) return current && current.isConnected ? BY_ID.get(current.dataset.id) : null;
+    // 시험에서는 소리나 예문이 답을 알려 주지 않을 때만
+    return quiz && (quiz.dir === "en" || quiz.answered) ? quiz.items[quiz.i] : null;
+  }
+  function onKey(e) {
+    const enter = e.key === " " || e.key === "Enter";
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    const word = keyWord();
+    const inCard = !$("cardView").hidden;
+    const inList = !$("listView").hidden;
+
+    if (e.key === "?") return showKeys();
+    if (e.key === "/") return $("openSearch").click();
+    if (SOUND_KEYS[e.code]) return word ? say(word.word, SOUND_KEYS[e.code]) : false;
+    if (e.code === "KeyG") {
+      if (!word || (quiz && !quiz.answered)) return false;
+      openCard();
+      return sayExample(word);
+    }
+    if (inCard) {
+      if (enter) return flip();
+      if (step && e.key !== "ArrowUp" && e.key !== "ArrowDown") return move(step);
+      if (e.key === "1") return markCard("a");
+      if (e.key === "2") return markCard("k");
+    }
+    if (inList) {
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") return moveRow(step);
+      if (word && enter) return ui.hide ? void current.classList.toggle("show") : false;
+      if (word && e.key === "1") return markRow(current, "a");
+      if (word && e.key === "2") return markRow(current, "k");
+    }
+    if (quiz) {
+      if (enter) return nextQuestion();
+      if (/^[1-4]$/.test(e.key)) return answer(Number(e.key) - 1);
+      return false; // 문제를 푸는 중에는 화면을 바꾸는 키를 막는다
+    }
+    if (enter) {
+      const main = document.querySelector("main section:not([hidden]) .primary:not(:disabled)");
+      return main ? main.click() : false;
+    }
+    const views = { KeyJ: "card", KeyK: "list", KeyL: "quiz" };
+    if (views[e.code]) return document.querySelector(`[data-view=${views[e.code]}]`).click();
+    const filters = { 8: "all", 9: "left", 0: "again" };
+    if (filters[e.key]) return setFilter(filters[e.key]);
+    if (e.code === "KeyM") return press("shuffle");
+    if (e.code === "KeyH") return press("hide");
+    if (e.code === "KeyN") return press("examples");
+    if (e.code === "BracketLeft" || e.code === "BracketRight") {
+      const d = DAYS[DAYS.indexOf(today()) + (e.code === "BracketLeft" ? -1 : 1)];
+      return d ? setDay(d.day) : undefined;
+    }
+    return false;
+  }
+  // 마우스로 누른 버튼이나 고른 목록에는 초점이 남는다. 그대로 두면 Space가 카드를 뒤집지 않고 그 버튼을 다시 누른다.
+  // 그래서 Tab으로 옮겨 온 경우에만 초점이 있는 버튼이 키를 처리한다.
+  let tabbed = false;
+  document.addEventListener("pointerdown", () => { tabbed = false; }, true);
+  document.addEventListener("change", (e) => {
+    if (!tabbed && e.target.matches("header select, main select") && matchMedia("(pointer: fine)").matches) e.target.blur();
+  });
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") tabbed = true;
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
     if (e.target.closest("input, select, textarea")) return;
-    const press = e.key === " " || e.key === "Enter";
-    if (press && e.target.closest("button, a")) return; // 초점이 있는 버튼이 스스로 처리한다
-    if (!$("cardView").hidden) {
-      if (press) flip();
-      else if (e.key === "ArrowRight") move(1);
-      else if (e.key === "ArrowLeft") move(-1);
-      else if (e.key === "1") markCard("a");
-      else if (e.key === "2") markCard("k");
-      else if (e.code === "KeyS") say(deck[at].word);
-      else return;
-    } else if (quiz) {
-      if (press) nextQuestion();
-      else if (/^[1-4]$/.test(e.key)) answer(Number(e.key) - 1);
-      else return;
-    } else return;
-    e.preventDefault();
+    if (e.repeat && !e.key.startsWith("Arrow")) return; // 키를 누르고 있어도 표시나 발음은 한 번만
+    if ((e.key === " " || e.key === "Enter") && e.target.closest("button, a")) {
+      if (tabbed) return;
+      e.target.blur();
+    }
+    if (onKey(e) !== false) e.preventDefault();
   });
 
   // 다른 탭에서 바꾼 기록을 받아서, 이 탭의 옛 기록으로 덮어쓰지 않게 한다.

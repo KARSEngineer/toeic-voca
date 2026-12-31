@@ -4,8 +4,8 @@
 
   const POS_LABEL = { n: "명", v: "동", a: "형", ad: "부", phr: "구", prep: "전" };
 
-  // [day, section, word, meaning] 원본을 화면에서 쓰기 좋은 평평한 목록으로 바꾼다.
-  function flatten(voca) {
+  // [day, section, word, meaning] 원본을 화면에서 쓰기 좋은 평평한 목록으로 바꾸고, 예문을 붙인다.
+  function flatten(voca, examples = {}) {
     return voca.map((d) => {
       const make = (list, section) =>
         list.map(([word, meaning], i) => ({
@@ -15,6 +15,7 @@
           no: i + 1,
           word,
           meaning,
+          ex: examples[d.day + "|" + word] || null, // [["영어 예문 (*단어* 표시)", "해석"], ...]
         }));
       return { day: d.day, title: d.title, items: [...make(d.core, "필수"), ...make(d.extra, "만점 완성")] };
     });
